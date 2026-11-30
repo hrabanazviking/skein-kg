@@ -57,6 +57,7 @@ def build_v2(
     min_sim: float = typer.Option(0.55, "--min-sim", envvar="SKEIN_EDGE_MIN_SIM"),
     window: int = typer.Option(120, "--window", envvar="SKEIN_PREDICATE_WINDOW"),
     state_dir: str | None = typer.Option(None, "--state-dir", envvar="SKEIN_V2_STATE_DIR"),
+    mode: str = typer.Option("auto", "--mode", envvar="SKEIN_V2_MODE"),
 ):
     """Build the Skein knowledge graph with the v2 wiring-over runner."""
     from skein.build_v2 import default_state_dir, run_build_v2
@@ -70,6 +71,7 @@ def build_v2(
             predicates=_predicates(),
             top_k=top_k, min_sim=min_sim, window=window,
             state_dir=state_dir if state_dir is not None else default_state_dir(),
+            mode=mode,
             log=console.print,
         )
     except (RuntimeError, ValueError) as e:
