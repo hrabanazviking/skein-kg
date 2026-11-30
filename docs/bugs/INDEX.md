@@ -53,3 +53,9 @@ Skein's overall health is strong — the audit found no violations of its
 defining iron laws (per-document LLM, additive only, sourced truth,
 idempotent build, sacred source). The findings are around language
 coverage, public-API rigor, and observability.
+
+---
+
+## Filed 2026-11-30 — cross-repo incident (Bifröst)
+
+- [0021-bifrost-graph-builder-watchdog-loop.md](0021-bifrost-graph-builder-watchdog-loop.md) — the graph-builder watchdog kill–respawn loop in the Bifröst viewer (ingest-viewer), filed here because this repo is part of the second brain the report covers. Canonical filing: ingest-viewer `docs/bugs/0021-graph-builder-watchdog-loop.md`. Status: RESOLVED 2026-11-30 (fix verified by full suite + a live full-corpus build).
