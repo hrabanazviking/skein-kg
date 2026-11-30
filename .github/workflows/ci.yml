@@ -1,0 +1,15 @@
+name: CI
+# House rule: GitHub workflows are MANUAL-ONLY (workflow_dispatch).
+# No push / pull_request triggers, ever.
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install 3.13
+      - run: uv sync --group dev
+      - run: uv run python -m compileall -q skein tests
+      - run: uv run pytest tests/ -q
