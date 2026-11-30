@@ -52,6 +52,33 @@ def build(
 
 
 @app.command()
+def build_v2(
+    top_k: int = typer.Option(6, "--top-k", envvar="SKEIN_EDGE_TOP_K"),
+    min_sim: float = typer.Option(0.55, "--min-sim", envvar="SKEIN_EDGE_MIN_SIM"),
+    window: int = typer.Option(120, "--window", envvar="SKEIN_PREDICATE_WINDOW"),
+    state_dir: str | None = typer.Option(None, "--state-dir", envvar="SKEIN_V2_STATE_DIR"),
+):
+    """Build the Skein knowledge graph with the v2 wiring-over runner."""
+    from skein.build_v2 import default_state_dir, run_build_v2
+    db = _env("SKEIN_DB_URL")
+    try:
+        stats = run_build_v2(
+            db,
+            ollama_url=_env("SKEIN_OLLAMA_URL"),
+            embed_model=_env("SKEIN_EMBED_MODEL"),
+            chat_model=_env("SKEIN_CHAT_MODEL"),
+            predicates=_predicates(),
+            top_k=top_k, min_sim=min_sim, window=window,
+            state_dir=state_dir if state_dir is not None else default_state_dir(),
+            log=console.print,
+        )
+    except (RuntimeError, ValueError) as e:
+        console.print(f"[red]{e}[/]")
+        raise typer.Exit(1)
+    console.print(f"[green]done[/] · {stats}")
+
+
+@app.command()
 def stats():
     """Show counts."""
     import psycopg
