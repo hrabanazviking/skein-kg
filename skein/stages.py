@@ -202,7 +202,11 @@ def stage_edges(embeddings, *, top_k=6, min_sim=0.55):
         out=EdgesOutput(edges=[]); return out.validate(len(keys))
     mat=np.stack([np.asarray(embeddings.embeddings[k], dtype=np.float32) for k in keys])
     raw=build_edges(keys, mat, top_k=top_k, min_sim=min_sim)
-    out=EdgesOutput(edges=sorted([(int(a),int(b),float(s)) for a,b,s in raw]))
+    # Cosine sims are computed in float32 here; a true 1.0 can land a
+    # float32 epsilon above 1 (e.g. 1.0000002) and trip the EdgesOutput
+    # invariant. Clamp to the cosine bound [-1, 1] — the mathematically
+    # true range — so valid near-duplicate entities cannot kill a build.
+    out=EdgesOutput(edges=sorted([(int(a),int(b),min(1.0,max(-1.0,float(s)))) for a,b,s in raw]))
     return out.validate(len(keys))
 def build_edges_pure(embeddings, **kw): return stage_edges(embeddings, **kw)
 

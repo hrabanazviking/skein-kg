@@ -110,3 +110,20 @@ def test_empty_vocab_yields_empty_valid_snapshot():
     assert snap.entities==[] and snap.relations==[] and snap.entity_chunks=={}; snap.validate()
     snap2=run_pure_pipeline(DOCS, CHUNKS, lambda d: (_ for _ in ()).throw(RuntimeError("boom")), embedder, predicates=PREDICATES)
     assert snap2.entities==[]; snap2.validate()
+
+def test_stage_edges_clamps_float32_sim_overshoot():
+    # Two near-parallel float32 embeddings whose float32 dot product is
+    # 1.0000001192092896 — a true cosine of ~1.0 landing a float32
+    # epsilon ABOVE 1. Before the clamp this raised "edge sim out of
+    # range" in EdgesOutput.validate and killed real builds.
+    v = [-0.23727521300315857, 0.15882250666618347, -0.4032704830169678,
+         -0.6764271259307861, -0.24733299016952515, -0.48220402002334595,
+         0.05273137986660004, 0.04266447573900223]
+    w = [-0.23719601333141327, 0.15879255533218384, -0.4032245874404907,
+         -0.6764535903930664, -0.2474420964717865, -0.4822115898132324,
+         0.052790407091379166, 0.04243852198123932]
+    e = EmbeddingsOutput(embeddings={"odin": v, "odin-near": w, "thor": [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]})
+    ed = stage_edges(e, top_k=2, min_sim=0.5)
+    sims = {(a, b): s for a, b, s in ed.edges}
+    assert sims[(0, 1)] == 1.0
+    assert all(-1.0 <= s <= 1.0 for s in sims.values())
