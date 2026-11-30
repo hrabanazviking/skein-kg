@@ -106,8 +106,8 @@ def load_corpus(db_url: str) -> LoadedCorpus:
         for doc_id, _title in doc_rows:
             cur.execute(
                 "SELECT text FROM chunks WHERE document_id = %s "
-                "ORDER BY (chunk_index % 7), chunk_index LIMIT 6",
-                (doc_id,),
+                "ORDER BY (chunk_index %% 7), chunk_index LIMIT %s",
+                (doc_id, 6),
             )
             samples_by_doc[doc_id] = [r[0][:1800] for r in cur.fetchall()]
     chunks_by_doc: dict[int, list[tuple[int, str]]] = {}
