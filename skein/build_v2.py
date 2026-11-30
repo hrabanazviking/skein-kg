@@ -17,6 +17,28 @@ coverage gate, pure-stage composition, corpus-unchanged check, staged
 generation + validation, materialize into the live tables in ONE
 transaction, then publish the generation pointer. Any failure before
 materialize leaves the previous graph untouched.
+
+Slice 2 adds the incremental path: per-document contributions are kept
+SLIM (entities + mentions + chunk ids only — never chunk texts or chunk
+embeddings) in ``skein.contributions``; in ``auto`` mode a build first
+tries ``generations.incremental_snapshot`` over the previous published
+generation's contributions, rehydrated from the corpus DB, and falls
+back to the full composition above on any failed precondition or error.
+
+Why mentioned-only chunk embeddings are faithful rehydration: an
+entity's embedding (``stages.stage_embeddings``) is a mean over exactly
+the chunks that mention it, so an entity embedding needs vectors for
+mentioned chunks only; ``incremental_snapshot`` derives the OLD entity
+embeddings (``old_embeddings=None``) from the old records' stored chunk
+embeddings over the old global mention sets — again mentioned chunks
+only; and predicate span texts come from co-occurrence chunks, which
+are by construction chunks mentioning BOTH endpoints, whose texts the
+runner supplies through the enriched ``chunks`` argument (all corpus
+chunk texts), not through the records. Verified against
+``incremental_snapshot``'s body: with ``chunks`` supplied, the records'
+``chunk_embeddings`` are consumed ONLY for the old-embedding derivation
+and for changed-document detection, both of which the mentioned-only
+rehydration serves exactly.
 """
 from __future__ import annotations
 
@@ -35,14 +57,17 @@ from pgvector.psycopg import register_vector
 from skein import build_guard, core, stages
 from skein.cache import (ExtractionCache, IdentityParams, SourceDocument,
                          build_manifest, extract_with_cache)
+from skein.contributions import ContributionsStore
 from skein.core import SYSTEM_VOCAB, _ollama_chat, _ollama_embed, _parse_vocab_response
-from skein.generations import GenerationStore
+from skein.generations import GenerationStore, incremental_snapshot
 from skein.schema import schema_apply
 
 __all__ = [
     "LoadedDoc", "LoadedCorpus", "load_corpus", "make_extractor",
     "make_embedder", "identity_for", "fetch_chunk_embeddings",
     "compose_snapshot", "materialize", "run_build_v2", "default_state_dir",
+    "build_slim_contributions", "rehydrate", "compose_incremental",
+    "load_incremental_base",
 ]
 
 
@@ -343,14 +368,166 @@ def materialize(db_url: str, snapshot, embeddings, *, fingerprint: str, stats) -
 
 
 # ---------------------------------------------------------------------------
+# Slim contributions + incremental composition (Slice 2)
+# ---------------------------------------------------------------------------
+
+def build_slim_contributions(corpus: LoadedCorpus, results: Mapping,
+                             vocab_out=None, global_mentions=None) -> dict:
+    """Build the SLIM contribution records for a whole corpus.
+
+    One shaping function for both saving and incremental comparison:
+    entities are the doc's cached extraction results merged through
+    ``core._merge_vocabulary`` (the same shaping
+    ``generations.build_per_doc_contributions`` applies), and mentions
+    are ``stages.stage_mentions`` of the GLOBAL vocabulary restricted to
+    the chunks the doc owns. No LLM calls: `results` are Slice 1's cached
+    extractions and mentions are regex over chunk texts. Records carry
+    ONLY entities / mentions / chunk_ids — never texts or embeddings.
+    """
+    if vocab_out is None:
+        merged = _merge_results(corpus, results)
+        vocab_out = stages.VocabularyOutput(entities=list(merged.values()))
+        vocab_out.validate()
+    by_id = {c.id: c for c in corpus.chunks_all}
+    out: dict = {}
+    for doc in corpus.documents:
+        owned = [by_id[cid] for cid in doc.chunk_ids if cid in by_id]
+        if vocab_out.entities:
+            mentions = dict(stages.stage_mentions(vocab_out, owned).mentions)
+        else:
+            mentions = {}
+        if global_mentions is not None:
+            mentions = {k: v for k, v in mentions.items() if k in global_mentions}
+        evocab: dict = {}
+        core._merge_vocabulary(evocab, list(results.get(doc.id, [])))
+        out[doc.id] = {
+            "entities": list(evocab.values()),
+            "mentions": mentions,
+            "chunk_ids": sorted(doc.chunk_ids),
+        }
+    return out
+
+
+def rehydrate(per_doc_slim: Mapping, corpus: LoadedCorpus,
+              chunk_embeddings_by_id: Mapping | None = None) -> dict:
+    """Expand slim records into full contribution records.
+
+    ``chunk_texts`` are the corpus texts of the doc's own chunks;
+    ``chunk_embeddings`` covers the doc's MENTIONED chunk ids only (see
+    the module docstring for why that is faithful). Vectors come from
+    `chunk_embeddings_by_id` when supplied, else from any embeddings the
+    corpus chunks themselves carry. The SAME function rehydrates old and
+    new records, so ``incremental_snapshot``'s canonical-JSON changed-doc
+    comparison compares like with like.
+    """
+    texts = {c.id: c.text for c in corpus.chunks_all}
+    if chunk_embeddings_by_id is None:
+        chunk_embeddings_by_id = {c.id: c.embedding for c in corpus.chunks_all if c.embedding}
+    out: dict = {}
+    for doc_id, rec in per_doc_slim.items():
+        rec = rec or {}
+        chunk_ids = [int(c) for c in (rec.get("chunk_ids") or [])]
+        mentions = {str(k): sorted({int(x) for x in v})
+                    for k, v in (rec.get("mentions") or {}).items()}
+        mentioned = sorted({cid for ids in mentions.values() for cid in ids})
+        out[int(doc_id)] = {
+            "entities": [dict(e) for e in (rec.get("entities") or [])],
+            "mentions": mentions,
+            "chunk_embeddings": {cid: [float(x) for x in chunk_embeddings_by_id[cid]]
+                                 for cid in mentioned if cid in chunk_embeddings_by_id},
+            "chunk_texts": {cid: texts[cid] for cid in chunk_ids if cid in texts},
+            "chunk_ids": chunk_ids,
+        }
+    return out
+
+
+def load_incremental_base(store: GenerationStore,
+                          contributions: ContributionsStore):
+    """Precondition helper for the incremental path.
+
+    Returns (old_snapshot, old_per_doc_slim) for the currently published
+    generation, or None when any precondition fails: no published
+    generation, no contributions stored for it, or its snapshot does not
+    load. Returning None means "take the full path", never an error.
+    """
+    gid = store.current_id()
+    if gid is None:
+        return None
+    slim = contributions.load(gid)
+    if slim is None:
+        return None
+    try:
+        snapshot = store.current()
+    except Exception:
+        return None
+    if snapshot is None:
+        return None
+    return snapshot, slim
+
+
+def compose_incremental(corpus: LoadedCorpus, results: Mapping,
+                        old_snapshot, old_per_doc_slim: Mapping, embedder, *,
+                        predicates=None, top_k: int = 6, min_sim: float = 0.55,
+                        window: int = 120, db_url: str | None = None,
+                        merged: dict | None = None,
+                        chunk_embeddings: Mapping | None = None,
+                        new_per_doc_slim: Mapping | None = None):
+    """Compose a snapshot incrementally from the previous generation.
+
+    Builds the new slim records with the shared builder, rehydrates old
+    and new records symmetrically, and calls
+    ``generations.incremental_snapshot`` with ``old_embeddings=None``
+    (it re-derives old entity embeddings from the rehydrated old
+    records). Returns (snapshot, embeddings_out, report) where
+    embeddings_out is recomputed with ``stages.stage_embeddings`` over
+    the new global mentions + enriched chunks — exactly the full path's
+    embedding computation, so materialized vectors match it bit-for-bit
+    given the same mentions.
+    """
+    if merged is None:
+        merged = _merge_results(corpus, results)
+    vocab_out = stages.VocabularyOutput(entities=list(merged.values()))
+    vocab_out.validate()
+    global_mentions = stages.stage_mentions(vocab_out, corpus.chunks_all) \
+        if vocab_out.entities else stages.MentionsOutput()
+    if new_per_doc_slim is None:
+        new_per_doc_slim = build_slim_contributions(
+            corpus, results, vocab_out, global_mentions.mentions)
+    mentioned_ids = sorted(
+        {cid for rec in list(old_per_doc_slim.values()) + list(new_per_doc_slim.values())
+         for ids in (rec.get("mentions") or {}).values() for cid in ids})
+    if chunk_embeddings is None:
+        if db_url is not None:
+            chunk_embeddings = fetch_chunk_embeddings(db_url, mentioned_ids)
+        else:
+            chunk_embeddings = {c.id: c.embedding for c in corpus.chunks_all if c.embedding}
+    old_full = rehydrate(old_per_doc_slim, corpus, chunk_embeddings)
+    new_full = rehydrate(new_per_doc_slim, corpus, chunk_embeddings)
+    enriched = [stages.Chunk(c.id, c.text, tuple(chunk_embeddings.get(c.id, ())))
+                for c in corpus.chunks_all]
+    snapshot, _delta, report = incremental_snapshot(
+        old_snapshot, old_full, new_full, chunks=enriched, embedder=embedder,
+        predicates=predicates, top_k=top_k, min_sim=min_sim, window=window,
+        old_embeddings=None)
+    if not snapshot.entities:
+        raise RuntimeError("no usable entities discovered; previous Skein graph preserved")
+    embeddings_out = stages.stage_embeddings(global_mentions, enriched)
+    if not embeddings_out.embeddings:
+        raise RuntimeError("no usable entities discovered; previous Skein graph preserved")
+    return snapshot, embeddings_out, report
+
+
+# ---------------------------------------------------------------------------
 # Runner
 # ---------------------------------------------------------------------------
 
 def run_build_v2(db_url: str, *, ollama_url: str, embed_model: str, chat_model: str,
                  predicates=None, top_k: int = 6, min_sim: float = 0.55,
-                 window: int = 120, state_dir=None,
+                 window: int = 120, state_dir=None, mode: str = "auto",
                  log: Callable[[str], None] = print,
                  extractor=None, embedder=None, corpus: LoadedCorpus | None = None) -> dict:
+    if mode not in ("auto", "full"):
+        raise ValueError(f"unknown build mode: {mode!r} (expected 'auto' or 'full')")
     build_guard.coverage(build_guard.Vocabulary([], 0, 0))  # policy validation, mirrors v1
     predicates = list(predicates) if predicates else list(core.DEFAULT_PREDICATES)
     state = Path(state_dir) if state_dir is not None else default_state_dir()
@@ -378,12 +555,49 @@ def run_build_v2(db_url: str, *, ollama_url: str, embed_model: str, chat_model: 
         merged = _merge_results(corpus, results)
         discovery = build_guard.coverage(build_guard.Vocabulary(
             list(merged.values()), len(corpus.documents), len(report["failed"])))
-        snapshot, embeddings = compose_snapshot(
-            corpus, results, embedder, predicates=predicates, top_k=top_k,
-            min_sim=min_sim, window=window, db_url=db_url, merged=merged)
+        # Slim contributions for the whole corpus: cheap (cached results +
+        # regex mentions) and built ONCE by the shared builder — the
+        # incremental path compares them, and both paths save them.
+        vocab_out = stages.VocabularyOutput(entities=list(merged.values()))
+        vocab_out.validate()
+        global_mentions = stages.stage_mentions(vocab_out, corpus.chunks_all) \
+            if vocab_out.entities else stages.MentionsOutput()
+        new_slim = build_slim_contributions(corpus, results, vocab_out,
+                                            global_mentions.mentions)
+        store = GenerationStore(state / "generations")
+        contributions = ContributionsStore(state / "contributions.sqlite")
+        snapshot = embeddings = None
+        incr_report = None
+        mode_used = "full"
+        try:
+            if mode == "auto":
+                base = load_incremental_base(store, contributions)
+                if base is None:
+                    log("  incremental: no usable previous generation/contributions; full build")
+                else:
+                    old_snapshot, old_slim = base
+                    try:
+                        snapshot, embeddings, incr_report = compose_incremental(
+                            corpus, results, old_snapshot, old_slim, embedder,
+                            predicates=predicates, top_k=top_k, min_sim=min_sim,
+                            window=window, db_url=db_url, merged=merged,
+                            new_per_doc_slim=new_slim)
+                        mode_used = "incremental"
+                        log(f"  incremental: {len(incr_report['changed_docs'])} changed docs, "
+                            f"{len(incr_report['entities_recomputed'])} entities recomputed, "
+                            f"{len(incr_report['entities_reused'])} reused")
+                    except Exception as exc:
+                        snapshot = embeddings = incr_report = None
+                        log(f"  incremental failed ({exc}); falling back to full build")
+            if snapshot is None:
+                snapshot, embeddings = compose_snapshot(
+                    corpus, results, embedder, predicates=predicates, top_k=top_k,
+                    min_sim=min_sim, window=window, db_url=db_url, merged=merged)
+                mode_used = "full"
+        finally:
+            contributions.close()
         if core.fingerprint(db_url) != fp0:
             raise RuntimeError("corpus changed during build; previous Skein graph preserved; retry build")
-        store = GenerationStore(state / "generations")
         meta = store.stage(snapshot, parent_id=store.current_id(),
                            manifest_fingerprint=manifest.fingerprint,
                            model_versions={"chat": chat_model, "embed": embed_model},
@@ -398,6 +612,7 @@ def run_build_v2(db_url: str, *, ollama_url: str, embed_model: str, chat_model: 
             "n_entities": len(snapshot.entities),
             "n_relations": len(snapshot.relations),
             "builder": "v2",
+            "mode": mode_used,
             "generation_id": meta["id"],
             "snapshot_hash": snapshot.content_hash(),
             "discovery": discovery,
@@ -406,9 +621,22 @@ def run_build_v2(db_url: str, *, ollama_url: str, embed_model: str, chat_model: 
                       "failed": len(report["failed"])},
             "build_seconds": round(time.time() - t0, 1),
         }
+        if incr_report is not None:
+            stats["incremental"] = {
+                "changed_docs": len(incr_report["changed_docs"]),
+                "entities_recomputed": len(incr_report["entities_recomputed"]),
+                "entities_reused": len(incr_report["entities_reused"]),
+            }
         build_guard.ensure_lock(lock_conn)
         build_row_id = materialize(db_url, snapshot, embeddings, fingerprint=fp0, stats=stats)
         store.publish(meta["id"])
+        contributions = ContributionsStore(state / "contributions.sqlite")
+        try:
+            contributions.save(meta["id"], manifest.fingerprint, new_slim,
+                               model_versions={"chat": chat_model, "embed": embed_model})
+        finally:
+            contributions.close()
         log(f"Skein v2 built in {stats['build_seconds']}s · generation={meta['id']} "
-            f"build_row={build_row_id} · {stats['n_entities']} entities, {stats['n_relations']} relations")
+            f"build_row={build_row_id} · mode={mode_used} · "
+            f"{stats['n_entities']} entities, {stats['n_relations']} relations")
         return stats
