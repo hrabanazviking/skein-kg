@@ -232,7 +232,8 @@ def identity_for(*, chat_model: str, embed_model: str,
 
 
 # ---------------------------------------------------------------------------
-# Chunk embeddings (same validity filtering as core.compute_entity_embeddings)
+# Chunk embeddings (same validity filtering as core.compute_entity_embeddings;
+# normalization deferred to the stages, mirroring core)
 # ---------------------------------------------------------------------------
 
 def fetch_chunk_embeddings(db_url: str, chunk_ids) -> dict[int, tuple[float, ...]]:
@@ -251,9 +252,12 @@ def fetch_chunk_embeddings(db_url: str, chunk_ids) -> dict[int, tuple[float, ...
         v = np.array(emb, dtype=np.float32)
         if v.ndim != 1 or not v.size or not np.isfinite(v).all() or not np.any(v):
             continue
-        n = np.linalg.norm(v.astype(np.float64))
-        if n > 0:
-            out[int(cid)] = tuple(float(x) for x in (v / n).astype(np.float32))
+        # RAW vectors, deliberately not normalized here: the stages
+        # normalize at use time exactly as core.compute_entity_embeddings
+        # does (float64 division). Normalizing + casting to float32 at
+        # fetch time truncated sub-ulp tails and left v2's entity means
+        # ~1e-8 off v1's (measured in the parity diagnostics).
+        out[int(cid)] = tuple(float(x) for x in v)
     return out
 
 
