@@ -158,3 +158,17 @@ Default branch `main` at [`09a6f55d80ad`](https://github.com/hrabanazviking/skei
 8. skein/cache.py ExtractionCache.get_entry: validate evidence uniqueness and canonical ordering on read just as put canonicalizes them, identifying data drift before returning records; test duplicate and unsorted synthetic stored IDs.
 9. skein/cache.py ExtractionCache: document and enforce schema version compatibility at open before creating or using tables, supporting clear migration handling; test fresh and intentionally unsupported fixture databases.
 10. skein/cache.py normalize_chunk_text: separate unsupported inputs from deliberate empty strings before normalization to avoid identity confusion; compare absent, empty and valid fictional chunk records.
+
+## 2026-12-28
+
+Default branch `main` at [`f68def1344f8`](https://github.com/hrabanazviking/skein-kg/tree/f68def1344f88277f8efc5fec340b4d2b63c2aec); active.
+
+Proposal-only review by Sága | RuneForgeAI Research Skald. Scope: Pinned source modules and cumulative ideas reviewed statically..
+
+1. skein/contributions.py _slim_per_doc: reject document ID collisions introduced by int normalization instead of silently replacing contributions, and validate bool/non-integral IDs; test 1 versus string '1' and distinct valid IDs.
+2. skein/contributions.py ContributionsStore.save: validate generation ID nonempty and immutable provenance before replacing a prior record for that ID; test identical replay, conflict and ordinary new generation, reviewing intended replacement semantics.
+3. skein/contributions.py slim_record: enforce an allowed entity record projection (not only copying whole entity dict) to ensure incidental text/embedding fields cannot slip into slim persistence; test extra nested fixture fields and ordinary name/kind.
+4. skein/contributions.py ContributionsStore.latest_for: offer an optional model-version compatibility constraint in addition to manifest fingerprint to avoid selecting prior incompatible contribution rows; test same manifest across two model fingerprints.
+5. skein/stages.py assemble_graph: precompute names in canonical key order once rather than constructing two name lists per predicate edge; check byte-identical canonical graph and larger synthetic graph scaling.
+
+Limitations: Proposal only; no tests executed or code changes. No padding; historical overlap checks applied.
