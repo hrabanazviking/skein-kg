@@ -172,3 +172,21 @@ Proposal-only review by Sága | RuneForgeAI Research Skald. Scope: Pinned source
 5. skein/stages.py assemble_graph: precompute names in canonical key order once rather than constructing two name lists per predicate edge; check byte-identical canonical graph and larger synthetic graph scaling.
 
 Limitations: Proposal only; no tests executed or code changes. No padding; historical overlap checks applied.
+
+## 2026-12-29
+
+Default branch `main` at [`b5c4c58799d8`](https://github.com/hrabanazviking/skein-kg/tree/b5c4c58799d8ba1d78c561f57943a89408039fd7); active.
+
+Proposal-only review by Sága | RuneForgeAI Research Skald. Scope: skein/stages.py, skein/build_guard.py, skein/cli.py; unrelated live repair excluded.
+
+1. skein/stages.py validate_graph_snapshot: check entity_chunks values contain integer IDs, are unique, and have counts consistent with entity mention semantics before hashing, not merely sorted; test a tiny graph with duplicate and inconsistent references.
+2. skein/stages.py validate_predicates_output: require nonnegative edge indices and validate evidence IDs as sorted unique when the canonical contract requires it; test a negative pair and duplicate ID list against a canonical fixture.
+3. skein/stages.py stage_embeddings: explicitly validate consistent source vector dimensions before collecting an entity's mean rather than letting np.mean raise an opaque shape error; use two synthetic chunks with incompatible lengths.
+4. skein/stages.py stage_embeddings: reject duplicate chunk IDs or require exact equality before dict projection drops a conflicting record, preserving evidence provenance; fixture two IDs with conflicting embeddings and ordinary inputs.
+5. skein/stages.py validate_graph_snapshot: reject bool and numeric-string similarities rather than accepting them through float coercion, making canonical JSON/hash identity stable; exercise valid float, true, and string-valued fixtures.
+6. skein/stages.py stage_vocabulary: surface per-document extractor failures with typed reason/count metadata while not storing raw text or exceptions containing corpus details; use a fake extractor that fails on one doc and succeeds on two.
+7. skein/stages.py validate_graph_snapshot: require every relation evidence field to carry a well-shaped list of existing or explicitly unavailable provenance references instead of just truthiness; test a nonlist and a synthetic dangling chunk reference.
+8. skein/stages.py validate_embeddings_output: calculate norm with a stable scaling routine rather than summing raw squares, and classify oversized finite coefficients as invalid unit vectors without overflow; fixture valid unit and huge finite components.
+9. skein/stages.py GraphSnapshot.canonical_json: validate strict JSON finite numbers and canonical ordering before hash where the API promises a graph identity, or separate unchecked serialization explicitly; use harmless invalid and canonical graph fixtures.
+
+Limitations: Static proposal-only; no execution or changes. Limited to inspected source and compared cumulative ledger; no padding.
