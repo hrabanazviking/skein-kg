@@ -190,3 +190,42 @@ Proposal-only review by Sága | RuneForgeAI Research Skald. Scope: skein/stages.
 9. skein/stages.py GraphSnapshot.canonical_json: validate strict JSON finite numbers and canonical ordering before hash where the API promises a graph identity, or separate unchecked serialization explicitly; use harmless invalid and canonical graph fixtures.
 
 Limitations: Static proposal-only; no execution or changes. Limited to inspected source and compared cumulative ledger; no padding.
+
+
+## 2026-12-30
+
+Default branch `main` at [`993f5057e892`](https://github.com/hrabanazviking/skein-kg/tree/993f5057e892f42c78d6a5af0e1d8da0c5c5a754); public, active.
+
+Proposal-only review by Sága | RuneForgeAI Research Skald. Scope: Static source sampling at verified default commit: skein/contributions.py, skein/build_guard.py, skein/schema.py, skein/stages.py. Cumulative SAGA_IDEAS.md read and compared, including prior dated sections. No execution or exhaustive audit.
+
+1. **skein/schema.py infer_embedding_dim** — Compare existing entity schema dimension against inferred chunk dimension before proceeding
+   - Payoff: Distinguish migration-needed schema from valid schema
+   - Check: Mock mismatching existing and inferred dimensions
+2. **skein/schema.py schema_apply** — Validate connect timeout as a finite bounded integer before opening DB
+   - Payoff: Clear configuration error
+   - Check: Blank, negative, excessive and valid values
+3. **skein/schema.py schema_apply** — Provide schema dry-run inspection returning intended version and dimensional requirements without writes
+   - Payoff: Safer operator planning
+   - Check: Mock existing and absent tables
+4. **skein/stages.py _coerce_chunk** — Require integer ID and actual string text rather than silently int/str converting arbitrary input
+   - Payoff: Preserve source identity and text validity
+   - Check: Bool ID, fractional numeric, null text
+5. **skein/stages.py _coerce_doc** — Refuse missing document ID rather than substituting zero
+   - Payoff: No collisions of unnamed records
+   - Check: Two docs without IDs
+6. **skein/stages.py validate_embeddings_output** — Validate tol as finite nonnegative and bounded
+   - Payoff: Invalid tolerance cannot accept arbitrary vector norm
+   - Check: NaN, negative, zero and valid tolerance
+7. **skein/contributions.py ContributionsStore.load** — Include corruption status separate from missing generation by validating decoded object and metadata
+   - Payoff: Distinguish damaged records from cache misses
+   - Check: Malformed stored JSON fixture
+8. **skein/contributions.py ContributionsStore.generation_ids** — Provide explicit stable chronological tie-break for IDs
+   - Payoff: Predictable inspection across same-time generations
+   - Check: Two equal-time inserted records
+9. **skein/contributions.py ContributionsStore.close** — Make closure state explicit and repeated close idempotent
+   - Payoff: Robust context cleanup
+   - Check: Double close and operation-after-close fixture
+10. **skein/stages.py validate_mentions_output** — Reject nonpositive chunk IDs if database contract requires positive IDs, or document permitted sentinel
+   - Payoff: Detect impossible provenance keys before publish
+   - Check: Zero, negative and valid IDs
+
