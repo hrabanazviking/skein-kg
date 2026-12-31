@@ -229,3 +229,28 @@ Proposal-only review by Sága | RuneForgeAI Research Skald. Scope: Static source
    - Payoff: Detect impossible provenance keys before publish
    - Check: Zero, negative and valid IDs
 
+
+
+## 2026-12-31
+
+Default branch `main` at [`ebf4bf55d028`](https://github.com/hrabanazviking/skein-kg/tree/ebf4bf55d02862a0d15159b8c900b3b74f5eb39e); public, active.
+
+Proposal-only review by Sága | RuneForgeAI Research Skald. Scope: bounded pinned-source sample and cumulative idea-ledger comparison. No execution.
+
+1. **skein/cache.py diff_manifests** — Return field-specific change reasons in a separate diagnostic surface without changing the current set-valued API.
+   - Payoff: Explains why an apparently similar document triggers re-extraction.
+   - Check: Build pairs differing only in title, parsing fingerprint, revision and visibility, and verify reason mapping.
+2. **skein/cache.py plan_extraction** — Add an optional read-only planning mode that does not mutate hit/miss statistics.
+   - Payoff: Separates exploratory planning from actual cache-use benchmarks.
+   - Check: Snapshot cache stats before and after dry-plan, then compare normal plan behavior.
+3. **skein/cache.py extract_with_cache** — Validate unique document IDs in input before matching raw input to manifest entries.
+   - Payoff: Avoids ambiguous attribution if input repeats an ID.
+   - Check: Use two synthetic documents with duplicate ID but different bodies; require a diagnostic before extractor calls.
+4. **skein/cache.py extract_with_cache** — Distinguish extraction callback failure from cache persistence failure in the returned report with a separate status.
+   - Payoff: Prevents a storage issue from being misread as an inference problem.
+   - Check: Stub successful extractor with failing cache write and separately failing extractor with healthy cache.
+5. **skein/cache.py extract_with_cache** — Expose per-document counts of emitted and retained entity records without logging content.
+   - Payoff: Allows calibration of sanitization and source-model compatibility.
+   - Check: Use fake extractor producing valid and invalid records; compare counts and unchanged usable output.
+
+Coverage note: 5 qualifying public proposals; bounded sample, no code changes or tests executed.
