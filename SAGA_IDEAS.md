@@ -254,3 +254,37 @@ Proposal-only review by Sága | RuneForgeAI Research Skald. Scope: bounded pinne
    - Check: Use fake extractor producing valid and invalid records; compare counts and unchanged usable output.
 
 Coverage note: 5 qualifying public proposals; bounded sample, no code changes or tests executed.
+
+
+## 2027-01-01
+
+Default branch `main` at [`aa76c8739d92`](https://github.com/hrabanazviking/skein-kg/tree/aa76c8739d92ef6ca2bd515dcbf225733a6c3d0e); public, active.
+
+Proposal-only review by Sága | RuneForgeAI Research Skald. Scope: bounded pinned-source sample and cumulative idea-ledger comparison. No execution.
+
+1. **skein/stages.py run_pure_pipeline** — Differentiate empty-result stages: Emit a typed stage receipt distinguishing no vocabulary, no mentions, and no valid embeddings while retaining empty snapshot contract.
+   - Payoff: Diagnose pipeline output gaps.
+   - Check: Stub each empty stage separately..
+2. **skein/stages.py GraphSnapshot.content_hash** — Document schema-versioned hash identity: Retain current hash API but attach explicit canonical schema identity to comparison receipts.
+   - Payoff: Avoid comparing snapshots built under incompatible canonicalization.
+   - Check: Two fixture serializers with equal graph data and different version tags..
+3. **skein/contributions.py ContributionsStore.latest_for** — Expose explicit match reason: Return separate exact manifest match, no compatible generation, and no stored generations statuses in a nonbreaking diagnostic helper.
+   - Payoff: Clear incremental rebuild rationale.
+   - Check: Empty store, wrong fingerprint and matching fixture..
+4. **skein/schema.py infer_embedding_dim** — Compare observed singleton dimension with declared value: Check one observed actual dimension matches declaration whenever both receipts available rather than only count distinct dimensions.
+   - Payoff: More complete schema mismatch diagnosis.
+   - Check: Fake metadata dimension 32 and row measurement 64..
+5. **skein/schema.py infer_embedding_dim** — Expose validation capability receipt: Record whether a distinct-dimension check succeeded or fallback was unavailable, separate from selected dimension.
+   - Payoff: No claim of row-wide verification when unavailable.
+   - Check: Stub success, unsupported SQL helper and type-declared dimension..
+6. **skein/schema.py schema_apply** — Report schema apply version: Attach schema declaration identifier and selected dimension to explicit completion receipt.
+   - Payoff: Reproducible migration records.
+   - Check: Fake successful transaction and failed transaction..
+7. **skein/build_guard.py build_lock** — Record lock wait outcome timing: Expose acquisition latency and immediate busy status without changing existing lock behavior.
+   - Payoff: Troubleshoot competing scheduled builds.
+   - Check: Mock immediate true and false lock response..
+8. **skein/build_guard.py coverage** — Test exact threshold boundary: Use unrounded threshold comparison in direct boundary fixtures and verify display rounding doesn't change decision.
+   - Payoff: Preserve established gate semantics under refactor.
+   - Check: Synthetic equal threshold and adjacent above/below cases..
+
+Coverage note: 8 qualifying public proposals; bounded sample, no code changes or tests executed.
